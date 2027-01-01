@@ -52,6 +52,13 @@ non-compensatory safety constraints explicit.
 \section{Related Work}
 \subsection{Zero Trust and Device-Aware Policy}
 \subsection{Trust Scoring and Risk-Adaptive Access Control}
+Lin and Cheng \cite{lin2025devicehealth} integrate external threat intelligence
+with scanned device-health features using feature matching and analytic
+hierarchy process weighting. Multisignal endpoint trust is therefore
+established prior art. Our study instead examines conservative decision
+bounds and the consequences of shared acquisition budgets for security
+and availability. We do not reproduce or claim superiority to their
+threat-intelligence pipeline.
 \subsection{Continuous Authentication and Continuous Verification}
 \subsection{Research Gaps}
 
@@ -221,6 +228,95 @@ conditional compositions are not calibrated security probabilities.
 The analysis is post-hoc, not a threshold-swept risk--coverage curve,
 and cannot establish policy optimality or real-world access utility.
 
+\subsection{Adaptive Evidence Acquisition: Exploratory Fleet Pilot}
+The later eight-feature benchmark uses a distinct governance-constrained
+linear score, calibrated on separate synthetic data to a nominal 85\%
+safe-ALLOW target with complete evidence. Its threshold-only interval
+policy is not the initial gated policy in Table~\ref{tab:synthetic-policy}.
+For a signed score $S=b+\sum_j w_j x_j$, with $x_j\in[0,1]$,
+and observed and missing index sets $O$ and $M$, respectively,
+\begin{align}
+L &= b+\sum_{j\in O} w_j x_j+\sum_{j\in M}\min(0,w_j),\\
+U &= b+\sum_{j\in O} w_j x_j+\sum_{j\in M}\max(0,w_j).
+\end{align}
+Every admissible completion lies in $[L,U]$ by termwise bounds.
+ALLOW if $L\geq t$, DENY if $U<t$, and otherwise defer. A resolved
+decision thus agrees with the full-evidence threshold rule, assuming
+accurate observations, valid bounds, fixed parameters, and exact
+arithmetic. This is not a guarantee of agreement with the latent
+security label, nor does it cover corrupted observations.
+
+Acquisition changes only the available evidence, not the threshold.
+The concentrated comparator continues on an endpoint until resolution,
+failure, or budget exhaustion; marginal and conditional planners rank
+requests by estimated resolution benefit per expected cost and replan
+after outcomes. Conditional planners use 81 nearest training donors
+on observed dimensions. Predicted evidence never enters enforcement.
+We evaluated four policies on three independent blocks of 500
+synthetic endpoints each, with separate training and calibration
+samples of 5,000 each per block. Each fleet was reused for two
+conditions: 30\% MCAR deletion and a simultaneous outage of three
+signals. Recovery draws were paired across policies, with marginal
+success probability 0.5 and a within-endpoint common-draw mixture
+probability of 0.5. Each policy had the same cap of 200 hypothetical
+cost units per 100 endpoints. These are exploratory simulations.
+
+\begin{table*}[t]
+\centering
+\caption{Adaptive acquisition pilot: means across three synthetic fleets
+(1,500 unique endpoints, reused across conditions). Percentages except
+loss, which is in normalized units per 100 fleet endpoints.}
+\label{tab:adaptive-pilot}
+\begin{tabular}{llrrrrr}
+\toprule
+Condition & Policy & Safe ALLOW & Unsafe ALLOW & Unresolved & Resolved error & Loss \\
+\midrule
+MCAR & Concentrated & 51.21 & 17.29 & 35.47 & 20.46 & 101.47 \\
+ & Marginal 2-step & 52.11 & 17.29 & 35.20 & 20.18 & 100.93 \\
+ & Conditional 1-step & 48.79 & 16.67 & 36.47 & 20.36 & 100.20 \\
+ & Conditional 2-step & 51.76 & 17.44 & 35.33 & 20.53 & 101.80 \\
+Outage & Concentrated & 7.39 & 1.55 & 86.27 & 21.35 & 60.07 \\
+ & Marginal 2-step & 7.03 & 1.72 & 86.20 & 22.64 & 60.93 \\
+ & Conditional 1-step & 4.18 & 1.57 & 87.33 & 23.63 & 61.93 \\
+ & Conditional 2-step & 5.90 & 2.36 & 86.13 & 23.09 & 64.27 \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+Safe and unsafe ALLOW use the corresponding class denominator;
+unresolved uses the fleet denominator. Resolved error is
+$(N_{\mathrm{safe,DENY}}+N_{\mathrm{unsafe,ALLOW}})/
+(N_{\mathrm{ALLOW}}+N_{\mathrm{DENY}})$ within a block.
+Loss is $100(N_{\mathrm{safe,nonALLOW}}+
+10N_{\mathrm{unsafe,ALLOW}})/N$; the 10:1 ratio is illustrative,
+not a measured incident cost. All rates in
+Table~\ref{tab:adaptive-pilot} are unweighted block means.
+Selective classification motivates explicit error and coverage
+accounting \cite{pugnana2023scross}; our evidence-bound deferral
+is not that paper's confidence-based selection algorithm.
+
+During the outage, conditional two-step versus concentrated acquisition
+increased coverage by 0.133 percentage points but decreased correct
+resolutions by 0.133 points and increased incorrect resolutions by
+0.267 points, using the fleet denominator. The paired loss difference
+was $+4.20$ units per 100 endpoints (pointwise 95\% Student-$t$
+interval $[-7.63,16.03]$, two degrees of freedom). All six exploratory
+policy-versus-concentrated loss intervals across the two conditions
+include zero. These pilot data neither establish superiority nor
+equivalence. The highest-coverage policy need not minimize error or
+loss. No individual decision-transition counts can be inferred from
+these aggregates.
+
+Shared acquisition budgets can couple endpoint outcomes. Interference
+methodology \cite{hudgens2008interference} motivates using independent
+fleet blocks rather than endpoint-level independence for these
+contrasts. Changing the unsafe-class prevalence may also change
+competition for requests, so fixed-rate retrospective reweighting
+does not generally identify shifted-fleet policy performance.
+The full prospective adaptive prevalence-shift benchmark remains
+unexecuted. No production policy, latency, or security-effectiveness
+claim follows from this pilot.
+
 \subsection{Core Computation Scalability}
 A seven-repetition microbenchmark was run after 20,000 warm-up decisions on Python
 3.13.5 in a Linux x86-64 execution environment. Table~\ref{tab:scale} reports the
@@ -329,6 +425,15 @@ concurrency. Its throughput must not be extrapolated to a complete enterprise ac
 pipeline.
 
 \section{Discussion}
+The experiments distinguish score agreement, security-label agreement,
+ordinary-access availability, and resolution coverage. These outcomes
+need not move together. In particular, the adaptive pilot shows that
+more sophisticated acquisition can increase resolved coverage without
+improving security or availability. A favorable synthetic operating
+point is not sufficient evidence for deployment; policy comparisons
+must retain matched budgets, scenario-level errors, and independent
+fleet-level uncertainty. Evidence acquisition latency, integrity, and
+recovery costs require separate measurement.
 
 \section{Conclusion}
 
